@@ -1,0 +1,372 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="theme-color" content="#f5f4f0" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <title>SynapNote Mobile</title>
+  <link rel="manifest" href="./manifest.webmanifest" />
+  <link rel="icon" href="./icon-192.png" type="image/png" />
+  <link rel="apple-touch-icon" href="./icon-192.png" />
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Top Header -->
+    <header class="topbar">
+      <div class="brand">
+        <img src="./icon-192.png" alt="SynapNote" onerror="this.style.display='none'" />
+        <span>SynapNote</span>
+      </div>
+      <div class="topbar-actions">
+        <span id="netBadge" class="pill-badge">確認中</span>
+        <button id="queueBadgeBtn" class="pill-badge queue" style="display:none" title="未送信メモを同期">
+          未送信 <span id="queueCount">0</span>
+        </button>
+        <button id="syncBtn" class="icon-btn" title="Driveと同期">↻</button>
+        <button id="settingsBtn" class="icon-btn" title="設定">⚙️</button>
+      </div>
+    </header>
+
+    <!-- Main Scroll Area -->
+    <main class="main-content">
+      <!-- ==================== TAB 1: メモ作成 ==================== -->
+      <section id="tabCompose" class="tab-panel active">
+        <div class="card">
+          <!-- 宛先DB・タグ -->
+          <div style="margin-bottom:10px">
+            <label class="field-label" for="composeDbSelect">送信先データベース</label>
+            <select id="composeDbSelect" class="select"></select>
+          </div>
+
+          <div style="margin-bottom:10px">
+            <div class="row" style="justify-content:space-between;margin-bottom:5px">
+              <span class="field-label" style="margin:0">タグ</span>
+              <button id="addCustomTagBtn" type="button" class="mini-btn">＋ タグ追加</button>
+            </div>
+            <div id="composeTagChips" class="chip-scroll"></div>
+          </div>
+
+          <!-- タイトル & 本文 -->
+          <div style="margin-bottom:8px">
+            <input id="composeTitle" class="input" type="text" placeholder="タイトル（空欄なら本文1行目から自動設定）" />
+          </div>
+          <div>
+            <textarea id="composeBody" class="textarea" placeholder="思いついたメモ・実験の気づきをそのまま入力..."></textarea>
+          </div>
+
+          <!-- 入力ツールストリップ -->
+          <div class="tool-strip">
+            <button id="voiceBtn" type="button" class="tool-btn">🎙️ 音声入力</button>
+            <button id="cameraBtn" type="button" class="tool-btn">📷 カメラ</button>
+            <button id="galleryBtn" type="button" class="tool-btn">🖼️ 写真</button>
+            <button id="sketchBtn" type="button" class="tool-btn">✏️ 手書き</button>
+            <button id="openExpOdBtn" type="button" class="tool-btn primary-soft">📊 過剰発現OD</button>
+            <button id="openExpPhotoBtn" type="button" class="tool-btn primary-soft">🧫 実験写真</button>
+          </div>
+
+          <!-- Hidden File Inputs -->
+          <input id="cameraFileInput" type="file" accept="image/*" capture="environment" style="display:none" />
+          <input id="galleryFileInput" type="file" accept="image/*" multiple style="display:none" />
+
+          <!-- 添付一覧 -->
+          <div id="composeAttList" class="att-list"></div>
+
+          <!-- 保存ボタン -->
+          <div style="margin-top:14px">
+            <button id="saveMemoBtn" type="button" class="btn btn-primary">
+              💾 メモを保存・送信
+            </button>
+          </div>
+        </div>
+
+        <!-- 未送信キュー & 送信済みInbox -->
+        <div class="card">
+          <div class="row" style="justify-content:space-between;margin-bottom:8px">
+            <strong style="font-size:13.5px">📥 送信キュー / Inbox</strong>
+            <button id="flushQueueBtn" type="button" class="mini-btn">未送信を今すぐ送る</button>
+          </div>
+          <div id="outboxList"></div>
+          <div id="remoteInboxSection" style="margin-top:10px"></div>
+        </div>
+      </section>
+
+      <!-- ==================== TAB 2: DB閲覧 ==================== -->
+      <section id="tabBrowse" class="tab-panel">
+        <!-- 検索バー + AI検索 -->
+        <div class="search-box-wrap">
+          <input id="searchInput" class="input" type="search" placeholder="ノートを検索（タイトル・本文・タグ）..." />
+          <button id="aiSearchToggleBtn" type="button" class="ai-toggle-btn" title="Gemini AI検索切替">
+            ✨ AI
+          </button>
+        </div>
+
+        <div id="aiSearchRunRow" style="display:none;margin-bottom:10px">
+          <button id="runAiSearchBtn" type="button" class="btn btn-primary" style="padding:9px 14px;font-size:13px">
+            ✨ Gemini で公開DBをAI検索する
+          </button>
+        </div>
+
+        <div id="aiAnswerBox" class="ai-answer-box" style="display:none"></div>
+
+        <!-- DBフィルタ & タグフィルタ -->
+        <div id="browseDbChips" class="chip-scroll" style="margin-bottom:6px"></div>
+        <div id="browseTagChips" class="chip-scroll" style="margin-bottom:10px"></div>
+
+        <div class="row" style="justify-content:space-between;margin-bottom:8px;font-size:11.5px;color:var(--text-muted)">
+          <span id="browseCountLabel">0件の公開ノート</span>
+          <span id="lastSyncedLabel">未同期</span>
+        </div>
+
+        <!-- ノートカード一覧 -->
+        <div id="notesCardList"></div>
+      </section>
+    </main>
+
+    <!-- Bottom 2-Tab Navigation -->
+    <nav class="bottom-nav">
+      <button class="nav-btn active" data-tab="compose" type="button">
+        <span class="nav-ico">📝</span>
+        <span>メモ作成</span>
+      </button>
+      <button class="nav-btn" data-tab="browse" type="button">
+        <span class="nav-ico">🗂️</span>
+        <span>DB閲覧</span>
+      </button>
+    </nav>
+  </div>
+
+  <!-- ==================== ノート詳細オーバーレイ ==================== -->
+  <div id="noteDetailOverlay" class="overlay">
+    <div class="sheet full" style="position:relative">
+      <div class="sheet-header">
+        <h2 id="detailTitle" class="sheet-title">ノート詳細</h2>
+        <button id="closeDetailBtn" type="button" class="icon-btn">✕</button>
+      </div>
+      <div class="sheet-body">
+        <div id="detailMeta" class="row-wrap" style="margin-bottom:10px;font-size:11.5px;color:var(--text-muted)"></div>
+        <div id="detailExpBlocks" style="margin-bottom:12px"></div>
+        <div id="detailBody" class="note-detail-body"></div>
+      </div>
+      <button id="openNoteCommentFab" type="button" class="fab-comment">
+        💬 このノートに追記・実験記録
+      </button>
+    </div>
+  </div>
+
+  <!-- ==================== ノート追記 / 実験テンプレ シート ==================== -->
+  <div id="noteActionOverlay" class="overlay">
+    <div class="sheet">
+      <div class="sheet-header">
+        <h2 id="noteActionTitle" class="sheet-title">ノートへ追記</h2>
+        <button id="closeNoteActionBtn" type="button" class="icon-btn">✕</button>
+      </div>
+      <div class="sheet-body">
+        <div id="noteActionTargetBanner" style="font-size:12px;color:var(--accent);background:var(--accent-soft);padding:8px 10px;border-radius:10px;margin-bottom:10px;display:none"></div>
+
+        <!-- モード切替チップ -->
+        <div class="chip-scroll" style="margin-bottom:12px">
+          <button type="button" class="chip selected" data-action-mode="comment">💬 コメント追記</button>
+          <button type="button" class="chip" data-action-mode="exp_od">📊 過剰発現 OD600</button>
+          <button type="button" class="chip" data-action-mode="exp_photo">🧫 実験写真＋注釈</button>
+        </div>
+
+        <!-- Mode A: コメント追記 -->
+        <div id="modeCommentPane">
+          <textarea id="commentBody" class="textarea" placeholder="このノートへのコメント・補足・実験結果メモを入力..."></textarea>
+          <div class="tool-strip">
+            <button id="commentVoiceBtn" type="button" class="tool-btn">🎙️ 音声</button>
+            <button id="commentCameraBtn" type="button" class="tool-btn">📷 カメラ</button>
+            <button id="commentGalleryBtn" type="button" class="tool-btn">🖼️ 写真</button>
+            <button id="commentSketchBtn" type="button" class="tool-btn">✏️ 手書き</button>
+          </div>
+          <input id="commentCameraInput" type="file" accept="image/*" capture="environment" style="display:none" />
+          <input id="commentGalleryInput" type="file" accept="image/*" multiple style="display:none" />
+          <div id="commentAttList" class="att-list"></div>
+          <div style="margin-top:14px">
+            <button id="submitCommentBtn" type="button" class="btn btn-primary">💬 コメントを保存・送信</button>
+          </div>
+        </div>
+
+        <!-- Mode B: 過剰発現 OD600 記録テンプレ -->
+        <div id="modeExpOdPane" style="display:none">
+          <div style="margin-bottom:10px">
+            <label class="field-label" for="odTargetNoteSelect">転記先ノート（任意）</label>
+            <select id="odTargetNoteSelect" class="select"></select>
+          </div>
+          <div id="odTargetBlockWrap" style="margin-bottom:10px;display:none">
+            <label class="field-label" for="odTargetBlockSelect">転記先の過剰発現ブロック</label>
+            <select id="odTargetBlockSelect" class="select"></select>
+          </div>
+          <div class="row" style="margin-bottom:10px">
+            <div style="flex:1">
+              <label class="field-label" for="odTimeLabel">測定時刻 / ラベル</label>
+              <input id="odTimeLabel" class="input" type="text" placeholder="例: 2.5h (IPTG添加)" />
+            </div>
+            <div style="width:92px">
+              <label class="field-label" for="odTempInput">培養温度</label>
+              <input id="odTempInput" class="input" type="text" value="37℃" />
+            </div>
+          </div>
+          <div class="row-wrap" style="margin-bottom:8px">
+            <button id="odNowBtn" type="button" class="mini-btn">⏱️ 現在時刻を挿入</button>
+            <button id="odAddRowBtn" type="button" class="mini-btn">＋ サンプル行を追加</button>
+          </div>
+          <table class="od-table">
+            <thead>
+              <tr>
+                <th>サンプル / プラスミド名</th>
+                <th style="width:105px">OD600</th>
+                <th style="width:36px"></th>
+              </tr>
+            </thead>
+            <tbody id="odRowsBody"></tbody>
+          </table>
+          <div style="margin-top:10px">
+            <label class="field-label" for="odMemoInput">補足メモ（任意）</label>
+            <input id="odMemoInput" class="input" type="text" placeholder="例: IPTG 0.5mM 添加後 18℃へ移行" />
+          </div>
+          <div style="margin-top:14px">
+            <button id="submitExpOdBtn" type="button" class="btn btn-primary">📊 OD600 記録を保存・送信</button>
+          </div>
+        </div>
+
+        <!-- Mode C: 実験写真＋注釈テンプレ -->
+        <div id="modeExpPhotoPane" style="display:none">
+          <div style="margin-bottom:10px">
+            <label class="field-label" for="expPhotoNoteSelect">添付先ノート（任意）</label>
+            <select id="expPhotoNoteSelect" class="select"></select>
+          </div>
+          <div style="margin-bottom:10px">
+            <label class="field-label" for="expPhotoBlockSelect">添付先ブロック</label>
+            <select id="expPhotoBlockSelect" class="select">
+              <option value="">ノート末尾に通常画像ブロックとして追加</option>
+            </select>
+          </div>
+          <div class="tool-strip" style="margin-bottom:10px">
+            <button id="expPhotoCameraBtn" type="button" class="tool-btn primary-soft">📷 実験写真を撮影</button>
+            <button id="expPhotoGalleryBtn" type="button" class="tool-btn">🖼️ アルバムから選択</button>
+          </div>
+          <input id="expPhotoCameraInput" type="file" accept="image/*" capture="environment" style="display:none" />
+          <input id="expPhotoGalleryInput" type="file" accept="image/*" style="display:none" />
+          <div id="expPhotoPreviewWrap"></div>
+          <div style="margin-top:10px">
+            <label class="field-label" for="expPhotoCaption">注釈・レーン説明など</label>
+            <textarea id="expPhotoCaption" class="textarea" style="min-height:80px" placeholder="例: Lane1: Marker, Lane2: WT, Lane3: Mutant (約45kDaにバンド確認)"></textarea>
+          </div>
+          <div style="margin-top:14px">
+            <button id="submitExpPhotoBtn" type="button" class="btn btn-primary">🧫 実験写真を保存・送信</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== 手書きスケッチ シート ==================== -->
+  <div id="sketchOverlay" class="overlay">
+    <div class="sheet">
+      <div class="sheet-header">
+        <h2 class="sheet-title">✏️ 手書きメモ / スケッチ</h2>
+        <button id="closeSketchBtn" type="button" class="icon-btn">✕</button>
+      </div>
+      <div class="sheet-body">
+        <canvas id="sketchCanvas" class="sketch-canvas"></canvas>
+        <div class="row-wrap" style="margin-top:10px;justify-content:space-between;align-items:center">
+          <div class="row">
+            <button type="button" class="mini-btn sketch-color" data-color="#22211e">黒</button>
+            <button type="button" class="mini-btn sketch-color" data-color="#2563eb">青</button>
+            <button type="button" class="mini-btn sketch-color" data-color="#dc2626">赤</button>
+            <button type="button" class="mini-btn sketch-color" data-color="#ffffff">消しゴム</button>
+          </div>
+          <button id="clearSketchBtn" type="button" class="mini-btn">全消去</button>
+        </div>
+        <div style="margin-top:10px">
+          <input id="sketchCaption" class="input" type="text" placeholder="手書きメモの注釈（任意）" />
+        </div>
+        <div style="margin-top:12px">
+          <button id="saveSketchBtn" type="button" class="btn btn-primary">画像を添付する</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== DB/タグ未指定時の保存前確認ポップアップ ==================== -->
+  <div id="confirmDestOverlay" class="overlay">
+    <div class="sheet">
+      <div class="sheet-header">
+        <h2 class="sheet-title">保存先の確認</h2>
+        <button id="closeConfirmDestBtn" type="button" class="icon-btn">✕</button>
+      </div>
+      <div class="sheet-body">
+        <p style="font-size:13px;color:var(--text-muted);margin-top:0">
+          送信先 DB またはタグが変更されていません。このまま保存しますか？
+        </p>
+        <div style="margin-bottom:10px">
+          <label class="field-label" for="confirmDbSelect">送信先データベース</label>
+          <select id="confirmDbSelect" class="select"></select>
+        </div>
+        <div style="margin-bottom:14px">
+          <span class="field-label">タグ</span>
+          <div id="confirmTagChips" class="chip-scroll"></div>
+        </div>
+        <div class="row">
+          <button id="cancelConfirmDestBtn" type="button" class="btn btn-secondary" style="flex:1">戻る</button>
+          <button id="proceedConfirmDestBtn" type="button" class="btn btn-primary" style="flex:1">この設定で保存</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== 設定シート ==================== -->
+  <div id="settingsOverlay" class="overlay">
+    <div class="sheet">
+      <div class="sheet-header">
+        <h2 class="sheet-title">⚙️ SynapNote Mobile 設定</h2>
+        <button id="closeSettingsBtn" type="button" class="icon-btn">✕</button>
+      </div>
+      <div class="sheet-body">
+        <div style="margin-bottom:12px">
+          <label class="field-label" for="cfgGasUrl">GAS ウェブアプリ URL</label>
+          <input id="cfgGasUrl" class="input" type="url" placeholder="https://script.google.com/macros/s/.../exec" />
+        </div>
+        <div style="margin-bottom:12px">
+          <label class="field-label" for="cfgToken">秘密トークン（GAS の setupSecretToken で発行）</label>
+          <input id="cfgToken" class="input" type="password" placeholder="snm_..." />
+        </div>
+        <div style="margin-bottom:12px">
+          <label class="field-label" for="cfgGeminiKey">Gemini API キー（任意：AI検索・写真OCR用）</label>
+          <input id="cfgGeminiKey" class="input" type="password" placeholder="AIza..." />
+        </div>
+        <div style="margin-bottom:12px">
+          <label class="field-label" for="cfgDefaultDb">デフォルト送信先 DB</label>
+          <select id="cfgDefaultDb" class="select"></select>
+        </div>
+        <div style="margin-bottom:12px">
+          <label class="field-label" for="cfgDefaultTags">デフォルトタグ（カンマ区切り・任意）</label>
+          <input id="cfgDefaultTags" class="input" type="text" placeholder="例: モバイルメモ, 実験" />
+        </div>
+        <div style="margin-bottom:16px">
+          <label class="row" style="font-size:13.5px;cursor:pointer">
+            <input id="cfgPromptUnset" type="checkbox" style="width:18px;height:18px" />
+            <span>DB・タグを変更せず保存する時に確認ポップアップを表示する</span>
+          </label>
+        </div>
+        <div class="row" style="margin-bottom:10px">
+          <button id="saveSettingsBtn" type="button" class="btn btn-primary" style="flex:1">
+            保存して接続テスト
+          </button>
+        </div>
+        <div id="settingsStatusText" style="font-size:12px;color:var(--text-muted);line-height:1.5"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast -->
+  <div id="toast" class="toast"></div>
+
+  <script src="./db.js"></script>
+  <script src="./app.js"></script>
+</body>
+</html>

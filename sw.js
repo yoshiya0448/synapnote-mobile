@@ -1,0 +1,61 @@
+const CACHE_NAME = "synapnote-mobile-v1";
+const APP_SHELL_ASSETS = [
+  "./",
+  "./index.html",
+  "./styles.css",
+  "./db.js",
+  "./app.js",
+  "./manifest.webmanifest",
+  "./icon-192.png",
+  "./icon-512.png",
+];
+
+self.addEventListener("install", (event) => {
+  event.waitUntil(
+    caches
+      .open(CACHE_NAME)
+      .then((cache) => cache.addAll(APP_SHELL_ASSETS))
+      .then(() => self.skipWaiting())
+  );
+});
+
+self.addEventListener("activate", (event) => {
+  event.waitUntil(
+    caches
+      .keys()
+      .then((keys) =>
+        Promise.all(
+          keys
+            .filter((key) => key !== CACHE_NAME)
+            .map((oldKey) => caches.delete(oldKey))
+        )
+      )
+      .then(() => self.clients.claim())
+  );
+});
+
+self.addEventListener("fetch", (event) => {
+  const req = event.request;
+  if (req.method !== "GET") return;
+
+  const url = new URL(req.url);
+  // 外部API（GAS / Gemini）はキャッシュしない
+  if (url.origin !== self.location.origin) return;
+
+  // アプリシェルは Cache-First + バックグラウンド更新（起動0.2秒・完全オフライン動作）
+  event.respondWith(
+    caches.match(req).then((cached) => {
+      const networkFetch = fetch(req)
+        .then((res) => {
+          if (res && res.status === 200) {
+            const cloned = res.clone();
+            caches.open(CACHE_NAME).then((cache) => cache.put(req, cloned));
+          }
+          return res;
+        })
+        .catch(() => cached);
+
+      return cached || networkFetch;
+    })
+  );
+});
