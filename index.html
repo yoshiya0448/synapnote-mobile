@@ -46,7 +46,9 @@
               <span class="field-label" style="margin:0">タグ</span>
               <button id="addCustomTagBtn" type="button" class="mini-btn">＋ タグ追加</button>
             </div>
+            <input id="composeTagSearch" class="tag-search-input" type="search" placeholder="🔍 タグを検索して絞り込み..." />
             <div id="composeTagChips" class="chip-scroll"></div>
+            <div id="composeTagQuickAdd" style="display:none;margin-top:5px"></div>
           </div>
 
           <!-- タイトル & 本文 -->
@@ -113,6 +115,7 @@
 
         <!-- DBフィルタ & タグフィルタ -->
         <div id="browseDbChips" class="chip-scroll" style="margin-bottom:6px"></div>
+        <input id="browseTagSearch" class="tag-search-input" type="search" placeholder="🔍 タグを絞り込み..." />
         <div id="browseTagChips" class="chip-scroll" style="margin-bottom:10px"></div>
 
         <div class="row" style="justify-content:space-between;margin-bottom:8px;font-size:11.5px;color:var(--text-muted)">
@@ -309,6 +312,7 @@
         </div>
         <div style="margin-bottom:14px">
           <span class="field-label">タグ</span>
+          <input id="confirmTagSearch" class="tag-search-input" type="search" placeholder="🔍 タグを絞り込み..." />
           <div id="confirmTagChips" class="chip-scroll"></div>
         </div>
         <div class="row">
@@ -359,6 +363,39 @@
           </button>
         </div>
         <div id="settingsStatusText" style="font-size:12px;color:var(--text-muted);line-height:1.5"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== Inbox メモ編集シート ==================== -->
+  <div id="editInboxOverlay" class="overlay">
+    <div class="sheet">
+      <div class="sheet-header">
+        <h2 class="sheet-title">✏️ 送信済み / 待機メモを編集</h2>
+        <button id="closeEditInboxBtn" type="button" class="icon-btn">✕</button>
+      </div>
+      <div class="sheet-body">
+        <div style="margin-bottom:10px">
+          <label class="field-label" for="editInboxDbSelect">送信先データベース</label>
+          <select id="editInboxDbSelect" class="select"></select>
+        </div>
+        <div style="margin-bottom:10px">
+          <span class="field-label">タグ</span>
+          <input id="editInboxTagSearch" class="tag-search-input" type="search" placeholder="🔍 タグを絞り込み..." />
+          <div id="editInboxTagChips" class="chip-scroll"></div>
+        </div>
+        <div style="margin-bottom:8px">
+          <label class="field-label" for="editInboxTitle">タイトル</label>
+          <input id="editInboxTitle" class="input" type="text" placeholder="タイトル" />
+        </div>
+        <div style="margin-bottom:12px">
+          <label class="field-label" for="editInboxBody">本文</label>
+          <textarea id="editInboxBody" class="textarea" placeholder="本文を入力..."></textarea>
+        </div>
+        <div class="row">
+          <button id="cancelEditInboxBtn" type="button" class="btn btn-secondary" style="flex:1">キャンセル</button>
+          <button id="saveEditInboxBtn" type="button" class="btn btn-primary" style="flex:1">変更を保存</button>
+        </div>
       </div>
     </div>
   </div>

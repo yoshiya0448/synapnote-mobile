@@ -31,16 +31,20 @@
     compose: {
       dbId: "",
       tags: [],
+      tagQuery: "",
       userTouchedMeta: false,
       attachments: [], // { id, base64, mimeType, dataUrl, caption, source }
     },
     browse: {
       dbFilter: "ALL",
       tagFilter: "ALL",
+      tagQuery: "",
       query: "",
       aiMode: false,
       aiMatchedIds: null,
     },
+    confirmTagQuery: "",
+    editInbox: null,
     activeNote: null,
     commentAttachments: [],
     expPhotoAttachment: null,
@@ -103,6 +107,16 @@
     for (const t of state.config.defaultTags || []) set.add(t);
     for (const t of state.compose.tags || []) set.add(t);
     return Array.from(set);
+  }
+
+  function filterTagsWithSelected(allTags, selectedTags, query) {
+    const q = String(query || "").trim().toLowerCase().replace(/^#/, "");
+    const selectedSet = new Set(selectedTags || []);
+    const merged = Array.from(new Set([...(selectedTags || []), ...allTags]));
+    if (!q) return merged;
+    const pinned = merged.filter((t) => selectedSet.has(t));
+    const matched = merged.filter((t) => !selectedSet.has(t) && t.toLowerCase().includes(q));
+    return [...pinned, ...matched];
   }
 
   // =========================================================================
@@ -478,16 +492,38 @@
     renderDbSelect($("composeDbSelect"), defaultDb);
 
     const chipsWrap = $("composeTagChips");
+    const quickAddWrap = $("composeTagQuickAdd");
     const tags = allAvailableTags();
+    const visibleTags = filterTagsWithSelected(tags, state.compose.tags, state.compose.tagQuery);
+    const qRaw = String(state.compose.tagQuery || "").trim().replace(/^#/, "");
     if (tags.length === 0) {
       chipsWrap.innerHTML = `<span style="font-size:12px;color:var(--text-muted)">同期するとタグが表示されます</span>`;
+    } else if (visibleTags.length === 0) {
+      chipsWrap.innerHTML = `<span style="font-size:12px;color:var(--text-muted)">一致するタグがありません</span>`;
     } else {
-      chipsWrap.innerHTML = tags
+      chipsWrap.innerHTML = visibleTags
         .map((t) => {
           const active = state.compose.tags.includes(t);
           return `<button type="button" class="chip ${active ? "selected" : ""}" data-compose-tag="${escapeHtml(t)}">#${escapeHtml(t)}</button>`;
         })
         .join("");
+    }
+    if (quickAddWrap) {
+      const exactExists = qRaw && tags.some((t) => t.toLowerCase() === qRaw.toLowerCase());
+      if (qRaw && !exactExists) {
+        quickAddWrap.style.display = "block";
+        quickAddWrap.innerHTML = `<button type="button" class="mini-btn" id="quickAddSearchedTagBtn">＋ #${escapeHtml(qRaw)} を新規追加して選択</button>`;
+        $("quickAddSearchedTagBtn").addEventListener("click", () => {
+          if (!state.compose.tags.includes(qRaw)) state.compose.tags.push(qRaw);
+          state.compose.tagQuery = "";
+          if ($("composeTagSearch")) $("composeTagSearch").value = "";
+          state.compose.userTouchedMeta = true;
+          renderComposeMeta();
+        });
+      } else {
+        quickAddWrap.style.display = "none";
+        quickAddWrap.innerHTML = "";
+      }
     }
   }
 
@@ -570,16 +606,30 @@
           <div style="font-size:12px;color:var(--text-muted);margin-bottom:6px">${escapeHtml((item.bodyMarkdown || "").slice(0, 80))}${
             item.attachments && item.attachments.length ? ` [画像 ${item.attachments.length}枚]` : ""
           }</div>
-          <div class="row" style="justify-content:flex-end">
+          <div class="row" style="justify-content:flex-end;gap:6px">
+            <button type="button" class="mini-btn" data-edit-outbox="${escapeHtml(item.id)}">編集</button>
             <button type="button" class="btn-danger-outline" data-del-outbox="${escapeHtml(item.id)}">削除</button>
           </div>
         </div>`
         )
         .join("");
 
+      outboxEl.querySelectorAll("[data-edit-outbox]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          const id = btn.dataset.editOutbox;
+          const found = state.outbox.find((x) => x.id === id);
+          if (found) openEditInboxSheet("outbox", found);
+        });
+      });
+
       outboxEl.querySelectorAll("[data-del-outbox]").forEach((btn) => {
         btn.addEventListener("click", async () => {
           const id = btn.dataset.delOutbox;
+          const found = state.outbox.find((x) => x.id === id);
+          const label = (found && (found.title || found.targetNoteTitle)) || "このメモ";
+          if (!window.confirm(`未送信メモ「${label}」を本当に削除しますか？\nこの操作は取り消せません。`)) {
+            return;
+          }
           await DB.outboxDelete(id);
           state.outbox = state.outbox.filter((x) => x.id !== id);
           updateNetworkBadge();
@@ -612,7 +662,10 @@
             <div style="font-size:11.5px;color:var(--text-muted);margin:3px 0 6px">${escapeHtml(
               (item.bodyMarkdown || "").slice(0, 80)
             )}${item.attachments && item.attachments.length ? ` [画像 ${item.attachments.length}枚]` : ""}</div>
-            <div class="row" style="justify-content:flex-end">
+            <div class="row" style="justify-content:flex-end;gap:6px">
+              <button type="button" class="mini-btn" data-edit-remote="${escapeHtml(
+                item.fileName || item.id
+              )}">編集</button>
               <button type="button" class="mini-btn" style="color:var(--danger)" data-del-remote="${escapeHtml(
                 item.fileName || item.id
               )}">取り消し</button>
@@ -622,6 +675,16 @@
           .join("")}
       `;
 
+      remoteEl.querySelectorAll("[data-edit-remote]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          const target = btn.dataset.editRemote;
+          const found = (state.cache.inboxItems || []).find(
+            (x) => x.fileName === target || x.id === target
+          );
+          if (found) openEditInboxSheet("remote", found);
+        });
+      });
+
       remoteEl.querySelectorAll("[data-del-remote]").forEach((btn) => {
         btn.addEventListener("click", async () => {
           if (!navigator.onLine) {
@@ -629,6 +692,13 @@
             return;
           }
           const target = btn.dataset.delRemote;
+          const found = (state.cache.inboxItems || []).find(
+            (x) => x.fileName === target || x.id === target
+          );
+          const label = (found && (found.title || found.targetNoteTitle)) || "このメモ";
+          if (!window.confirm(`Drive に送信済みのメモ「${label}」を本当に削除しますか？\nこの操作は取り消せません。`)) {
+            return;
+          }
           try {
             await callGas("delete_inbox_item", { fileName: target, id: target });
             state.cache.inboxItems = (state.cache.inboxItems || []).filter(
@@ -698,6 +768,140 @@
     await enqueueAndTrySend(item);
   }
 
+  function renderConfirmTags(selectedList) {
+    const wrap = $("confirmTagChips");
+    const sel = selectedList || state.compose.tags;
+    const tags = filterTagsWithSelected(allAvailableTags(), sel, state.confirmTagQuery);
+    wrap.innerHTML = tags
+      .map((t) => {
+        const active = sel.includes(t);
+        return `<button type="button" class="chip ${active ? "selected" : ""}" data-confirm-tag="${escapeHtml(t)}">#${escapeHtml(t)}</button>`;
+      })
+      .join("");
+  }
+
+  function renderEditInboxTags() {
+    if (!state.editInbox) return;
+    const wrap = $("editInboxTagChips");
+    const sel = state.editInbox.tags || [];
+    const tags = filterTagsWithSelected(allAvailableTags(), sel, state.editInbox.tagQuery);
+    wrap.innerHTML =
+      tags.length === 0
+        ? `<span style="font-size:12px;color:var(--text-muted)">一致するタグがありません</span>`
+        : tags
+            .map((t) => {
+              const active = sel.includes(t);
+              return `<button type="button" class="chip ${active ? "selected" : ""}" data-edit-inbox-tag="${escapeHtml(t)}">#${escapeHtml(t)}</button>`;
+            })
+            .join("");
+  }
+
+  function openEditInboxSheet(source, item) {
+    const defaultDb = item.targetDatabaseId || (state.cache.databases[0] ? state.cache.databases[0].id : "db-main");
+    state.editInbox = {
+      source,
+      original: item,
+      dbId: defaultDb,
+      tags: Array.isArray(item.tags) ? [...item.tags] : [],
+      tagQuery: "",
+    };
+    renderDbSelect($("editInboxDbSelect"), defaultDb);
+    if ($("editInboxTagSearch")) $("editInboxTagSearch").value = "";
+    $("editInboxTitle").value = item.title || "";
+    $("editInboxBody").value = item.bodyMarkdown || "";
+    renderEditInboxTags();
+    $("editInboxOverlay").classList.add("open");
+  }
+
+  async function saveEditedInboxItem() {
+    if (!state.editInbox) return;
+    const { source, original } = state.editInbox;
+    const title = $("editInboxTitle").value.trim();
+    const bodyMarkdown = $("editInboxBody").value.trim();
+    const dbId = $("editInboxDbSelect").value || original.targetDatabaseId || "db-main";
+    const dbName = getDbName(dbId).replace(/^\S+\s+/, "");
+    const tags = [...state.editInbox.tags];
+
+    if (source === "outbox") {
+      const updated = {
+        ...original,
+        title: title || (bodyMarkdown ? bodyMarkdown.split("\n")[0].slice(0, 40) : "(無題)"),
+        bodyMarkdown,
+        targetDatabaseId: dbId,
+        targetDatabaseName: dbName,
+        tags,
+      };
+      await DB.outboxPut(updated);
+      state.outbox = state.outbox.map((x) => (x.id === original.id ? updated : x));
+      $("editInboxOverlay").classList.remove("open");
+      state.editInbox = null;
+      renderQueueAndInbox();
+      showToast("未送信メモを更新しました");
+      return;
+    }
+
+    if (!navigator.onLine) {
+      showToast("オフラインのため送信済みメモを編集できません");
+      return;
+    }
+
+    const saveBtn = $("saveEditInboxBtn");
+    saveBtn.disabled = true;
+    try {
+      const payload = {
+        fileName: original.fileName,
+        id: original.id,
+        title: title || original.title || "",
+        bodyMarkdown,
+        targetDatabaseId: dbId,
+        targetDatabaseName: dbName,
+        tags,
+      };
+      let updatedItem;
+      try {
+        const res = await callGas("update_inbox_item", payload);
+        updatedItem = res.item || { ...original, ...payload };
+      } catch (err) {
+        const msg = String(err && err.message ? err.message : err);
+        const unsupported = /未対応のアクション|unknown_action/i.test(msg);
+        if (!unsupported || (original.attachments && original.attachments.length > 0)) {
+          throw new Error(
+            unsupported
+              ? "画像付き送信済みメモの編集には GAS (Code.gs) の再デプロイが必要です。"
+              : msg
+          );
+        }
+        const replacement = {
+          ...original,
+          title: payload.title,
+          bodyMarkdown,
+          targetDatabaseId: dbId,
+          targetDatabaseName: dbName,
+          tags,
+        };
+        const submitRes = await callGas("submit_item", replacement);
+        if (original.fileName) {
+          await callGas("delete_inbox_item", { fileName: original.fileName, id: original.id });
+        }
+        updatedItem = submitRes.item || { ...replacement, fileName: submitRes.fileName };
+      }
+      state.cache.inboxItems = (state.cache.inboxItems || []).map((x) =>
+        x.fileName === original.fileName || x.id === original.id
+          ? { ...x, ...updatedItem, fileName: updatedItem.fileName || x.fileName }
+          : x
+      );
+      await DB.kvSet("cache", state.cache);
+      $("editInboxOverlay").classList.remove("open");
+      state.editInbox = null;
+      renderQueueAndInbox();
+      showToast("送信済みメモを更新しました");
+    } catch (err) {
+      showToast("更新失敗: " + err.message, 3200);
+    } finally {
+      saveBtn.disabled = false;
+    }
+  }
+
   function handleSaveMemoClick() {
     const titleInput = $("composeTitle").value.trim();
     const bodyInput = $("composeBody").value.trim();
@@ -708,19 +912,9 @@
 
     if (shouldAskConfirmPopup()) {
       renderDbSelect($("confirmDbSelect"), state.compose.dbId);
-      const wrap = $("confirmTagChips");
-      const tags = allAvailableTags();
-      wrap.innerHTML = tags
-        .map((t) => {
-          const active = state.compose.tags.includes(t);
-          return `<button type="button" class="chip ${active ? "selected" : ""}" data-confirm-tag="${escapeHtml(t)}">#${escapeHtml(t)}</button>`;
-        })
-        .join("");
-      wrap.querySelectorAll("[data-confirm-tag]").forEach((btn) => {
-        btn.addEventListener("click", () => {
-          btn.classList.toggle("selected");
-        });
-      });
+      state.confirmTagQuery = "";
+      if ($("confirmTagSearch")) $("confirmTagSearch").value = "";
+      renderConfirmTags([...state.compose.tags]);
       $("confirmDestOverlay").classList.add("open");
       return;
     }
@@ -749,13 +943,17 @@
 
     // Tag chips
     const tagChips = $("browseTagChips");
-    const tags = allAvailableTags();
+    const allTags = allAvailableTags();
+    const selectedTag = state.browse.tagFilter !== "ALL" ? [state.browse.tagFilter] : [];
+    const filteredBrowseTags = filterTagsWithSelected(allTags, selectedTag, state.browse.tagQuery);
+    const browseList = state.browse.tagQuery.trim()
+      ? filteredBrowseTags
+      : filteredBrowseTags.slice(0, 25);
     tagChips.innerHTML =
-      tags.length === 0
+      allTags.length === 0
         ? ""
         : `<button type="button" class="chip ${state.browse.tagFilter === "ALL" ? "selected" : ""}" data-browse-tag="ALL">全タグ</button>` +
-          tags
-            .slice(0, 25)
+          browseList
             .map(
               (t) =>
                 `<button type="button" class="chip ${
@@ -1231,6 +1429,10 @@ ${JSON.stringify(compactIndex)}`;
       state.compose.dbId = e.target.value;
       state.compose.userTouchedMeta = true;
     });
+    $("composeTagSearch").addEventListener("input", (e) => {
+      state.compose.tagQuery = e.target.value;
+      renderComposeMeta();
+    });
     $("composeTagChips").addEventListener("click", (e) => {
       const btn = e.target.closest("[data-compose-tag]");
       if (!btn) return;
@@ -1289,6 +1491,17 @@ ${JSON.stringify(compactIndex)}`;
     // Confirm Destination Popup
     $("closeConfirmDestBtn").addEventListener("click", () => $("confirmDestOverlay").classList.remove("open"));
     $("cancelConfirmDestBtn").addEventListener("click", () => $("confirmDestOverlay").classList.remove("open"));
+    $("confirmTagSearch").addEventListener("input", (e) => {
+      const selected = Array.from(
+        $("confirmTagChips").querySelectorAll(".chip.selected")
+      ).map((el) => el.dataset.confirmTag);
+      state.confirmTagQuery = e.target.value;
+      renderConfirmTags(selected);
+    });
+    $("confirmTagChips").addEventListener("click", (e) => {
+      const btn = e.target.closest("[data-confirm-tag]");
+      if (btn) btn.classList.toggle("selected");
+    });
     $("proceedConfirmDestBtn").addEventListener("click", async () => {
       const pickedDb = $("confirmDbSelect").value;
       const pickedTags = Array.from(
@@ -1298,7 +1511,39 @@ ${JSON.stringify(compactIndex)}`;
       await executeSaveRegularMemo(pickedDb, pickedTags);
     });
 
+    // Edit Inbox Sheet
+    $("closeEditInboxBtn").addEventListener("click", () => {
+      state.editInbox = null;
+      $("editInboxOverlay").classList.remove("open");
+    });
+    $("cancelEditInboxBtn").addEventListener("click", () => {
+      state.editInbox = null;
+      $("editInboxOverlay").classList.remove("open");
+    });
+    $("editInboxTagSearch").addEventListener("input", (e) => {
+      if (!state.editInbox) return;
+      state.editInbox.tagQuery = e.target.value;
+      renderEditInboxTags();
+    });
+    $("editInboxTagChips").addEventListener("click", (e) => {
+      if (!state.editInbox) return;
+      const btn = e.target.closest("[data-edit-inbox-tag]");
+      if (!btn) return;
+      const t = btn.dataset.editInboxTag;
+      if (state.editInbox.tags.includes(t)) {
+        state.editInbox.tags = state.editInbox.tags.filter((x) => x !== t);
+      } else {
+        state.editInbox.tags.push(t);
+      }
+      renderEditInboxTags();
+    });
+    $("saveEditInboxBtn").addEventListener("click", saveEditedInboxItem);
+
     // Browse & Search
+    $("browseTagSearch").addEventListener("input", (e) => {
+      state.browse.tagQuery = e.target.value;
+      renderBrowseTab();
+    });
     $("searchInput").addEventListener("input", (e) => {
       state.browse.query = e.target.value;
       if (!state.browse.aiMode) {

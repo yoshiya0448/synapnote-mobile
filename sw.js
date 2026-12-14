@@ -1,4 +1,4 @@
-const CACHE_NAME = "synapnote-mobile-v1";
+const CACHE_NAME = "synapnote-mobile-v2";
 const APP_SHELL_ASSETS = [
   "./",
   "./index.html",

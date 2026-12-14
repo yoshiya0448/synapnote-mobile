@@ -306,6 +306,22 @@ body {
   color: #ffffff;
 }
 
+.tag-search-input {
+  width: 100%;
+  background: var(--bg);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 7px 10px;
+  font-size: 13px;
+  outline: none;
+  margin-bottom: 6px;
+}
+
+.tag-search-input:focus {
+  border-color: var(--accent);
+}
+
 /* Attachment preview cards */
 .att-list {
   display: flex;
