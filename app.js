@@ -9,6 +9,147 @@
  */
 (function () {
   const DB = window.SynapMobileDB;
+  const DRAFT_KEY = "synapnote-mobile-compose-draft";
+
+  function normalizeRefKey(raw) {
+    return String(raw || "")
+      .trim()
+      .toUpperCase()
+      .replace(/\s+/g, "")
+      .replace(/\.0+(\d+)$/, ".$1");
+  }
+
+  function decodeBase64UrlUtf8(encoded) {
+    const b64 = String(encoded || "").replace(/-/g, "+").replace(/_/g, "/").padEnd(Math.ceil(String(encoded || "").length / 4) * 4, "=");
+    const bin = atob(b64);
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    return new TextDecoder().decode(bytes);
+  }
+
+  function parseSetupHash(raw) {
+    const m = String(raw || "").match(/#setup=([A-Za-z0-9\-_]+)/);
+    if (!m) return null;
+    try {
+      const p = JSON.parse(decodeBase64UrlUtf8(m[1]));
+      const gasUrl = typeof p.g === "string" ? p.g.trim() : "";
+      const token = typeof p.t === "string" ? p.t.trim() : "";
+      if (!gasUrl || !token) return null;
+      return {
+        gasUrl,
+        token,
+        theme: typeof p.th === "string" ? p.th : "",
+        geminiApiKey: typeof p.k === "string" ? p.k : "",
+      };
+    } catch (_e) {
+      return null;
+    }
+  }
+
+  function saveComposeDraft() {
+    try {
+      const title = $("composeTitle") ? $("composeTitle").value : "";
+      const body = $("composeBody") ? $("composeBody").value : "";
+      if (!title && !body) localStorage.removeItem(DRAFT_KEY);
+      else localStorage.setItem(DRAFT_KEY, JSON.stringify({ title, body }));
+    } catch (_e) {}
+  }
+
+  function restoreComposeDraft() {
+    try {
+      const raw = localStorage.getItem(DRAFT_KEY);
+      if (!raw) return;
+      const d = JSON.parse(raw);
+      if (d.title && !$("composeTitle").value) $("composeTitle").value = d.title;
+      if (d.body && !$("composeBody").value) $("composeBody").value = d.body;
+    } catch (_e) {}
+  }
+
+  function clearComposeDraft() {
+    try { localStorage.removeItem(DRAFT_KEY); } catch (_e) {}
+  }
+
+  function findPrimerByRef(refNo) {
+    const key = normalizeRefKey(refNo);
+    if (!key) return null;
+    return (state.cache.notes || []).find(
+      (n) => n.bioMeta && n.bioMeta.role === "primer" && normalizeRefKey(n.bioMeta.refNo) === key
+    ) || null;
+  }
+
+  async function applySetupPayload(parsed) {
+    state.config = {
+      ...state.config,
+      gasUrl: parsed.gasUrl,
+      token: parsed.token,
+      ...(parsed.theme && THEME_META_COLOR[parsed.theme] ? { theme: parsed.theme } : {}),
+      ...(parsed.geminiApiKey ? { geminiApiKey: parsed.geminiApiKey } : {}),
+    };
+    await DB.kvSet("config", state.config);
+    applyTheme(state.config.theme);
+    showToast("接続設定を取り込みました。同期中...");
+    await syncFromDrive(false);
+  }
+
+  async function runTubeCameraSearch(file) {
+    if (!file) return;
+    if (!state.config.geminiApiKey) {
+      showToast("設定画面で Gemini API キーを登録するとカメラ検索が使えます", 3200);
+      return;
+    }
+    if (!navigator.onLine) {
+      showToast("カメラ検索にはインターネット接続が必要です");
+      return;
+    }
+    const btn = $("cameraSearchBtn");
+    btn.classList.add("busy");
+    showToast("チューブ写真を解析中...", 4000);
+    try {
+      const att = await compressImageFile(file, 1200, 0.8);
+      const raw = await callGemini([
+        { text: 'この写真（プライマーチューブのラベルまたは納品書）から Ref No.（受付番号/注文番号）とプライマー名を読み取り、JSON のみで返してください。形式: {"refNo":"","primerName":"","query":""}（読めた最も確実な検索語を query に入れること）' },
+        { inlineData: { mimeType: att.mimeType || "image/jpeg", data: att.base64 } },
+      ]);
+      const m = raw.match(/\{[\s\S]*\}/);
+      let refNo = "", primerName = "", query = "";
+      if (m) {
+        try {
+          const obj = JSON.parse(m[0]);
+          refNo = String(obj.refNo || "").trim();
+          primerName = String(obj.primerName || "").trim();
+          query = String(obj.query || refNo || primerName || "").trim();
+        } catch (_e) { query = raw.slice(0, 40).trim(); }
+      } else {
+        query = raw.slice(0, 40).trim();
+      }
+      if (!query) { showToast("文字を読み取れませんでした"); return; }
+      const primerDb = (state.cache.databases || []).find((d) => d.specialRole === "primer");
+      if (primerDb) state.browse.dbFilter = primerDb.id;
+      state.browse.parentTagFilter = "ALL";
+      state.browse.tagFilter = "ALL";
+      state.browse.aiMode = false;
+      state.browse.aiMatchedIds = null;
+      state.browse.query = refNo || primerName || query;
+      $("searchInput").value = state.browse.query;
+      renderBrowseTab();
+
+      const exactRef = refNo ? findPrimerByRef(refNo) : null;
+      const matches = getFilteredBrowseNotes(false);
+      if (exactRef) {
+        openNoteDetail(exactRef.id);
+        showToast(`一致: ${exactRef.title}`);
+      } else if (matches.length === 1) {
+        openNoteDetail(matches[0].id);
+        showToast(`一致: ${matches[0].title}`);
+      } else {
+        showToast(`検索語「${state.browse.query}」で ${matches.length} 件ヒット`);
+      }
+    } catch (err) {
+      showToast("カメラ検索失敗: " + err.message, 3500);
+    } finally {
+      btn.classList.remove("busy");
+    }
+  }
 
   const THEME_META_COLOR = {
     default: "#f8f7fa",
@@ -580,6 +721,7 @@
       attachments: atts.map((a) => ({ base64: a.base64, mimeType: a.mimeType, caption: a.caption || "", source: a.source || "photo" })),
     };
     $("composeTitle").value = ""; $("composeBody").value = "";
+    clearComposeDraft();
     state.compose.attachments = []; state.compose.userTouchedMeta = false;
     renderComposeAttachments();
     await enqueueAndTrySend(item);
@@ -819,6 +961,9 @@ ${JSON.stringify(compactIndex)}`;
     const bioEl = $("detailBioCard");
     const bm = note.bioMeta;
     if (bm && bm.role === "primer") {
+      const jumpHtml = [];
+      if (bm.replacementRef) jumpHtml.push(`<button type="button" class="sn-ref-jump" data-jump-ref="${escapeHtml(bm.replacementRef)}">→ 修正版 ${escapeHtml(bm.replacementRef)}</button>`);
+      if (bm.replacesRef) jumpHtml.push(`<button type="button" class="sn-ref-jump" data-jump-ref="${escapeHtml(bm.replacesRef)}">← 旧版 ${escapeHtml(bm.replacesRef)}</button>`);
       bioEl.innerHTML = `
         <div class="sn-bio-card">
           <div class="sn-bio-head">
@@ -830,9 +975,17 @@ ${JSON.stringify(compactIndex)}`;
             </span>
           </div>
           ${bm.sequence ? `<div class="sn-seq-box"><code class="sn-mono">${escapeHtml(bm.sequence)}</code><button type="button" id="copyPrimerSeqBtn" class="mini-btn">配列コピー</button></div>` : ""}
+          ${jumpHtml.length ? `<div class="row-wrap">${jumpHtml.join("")}</div>` : ""}
         </div>`;
       const cpBtn = $("copyPrimerSeqBtn");
       if (cpBtn) cpBtn.addEventListener("click", () => copyText(bm.sequence, "塩基配列をコピーしました"));
+      bioEl.querySelectorAll("[data-jump-ref]").forEach((jBtn) => {
+        jBtn.addEventListener("click", () => {
+          const target = findPrimerByRef(jBtn.dataset.jumpRef);
+          if (target) openNoteDetail(target.id);
+          else showToast(`Ref ${jBtn.dataset.jumpRef} が公開DB内に見つかりません`);
+        });
+      });
     } else if (bm && bm.role === "part") {
       bioEl.innerHTML = `
         <div class="sn-bio-card">
@@ -880,7 +1033,16 @@ ${JSON.stringify(compactIndex)}`;
   }
 
   function populateTargetNoteSelect(selectEl, selectedNoteId) {
-    const notes = (state.cache.notes || []).filter((n) => n.bioMeta?.role !== "primer").slice(0, 120);
+    const expDbIds = new Set((state.cache.databases || []).filter((d) => d.specialRole === "experiment").map((d) => d.id));
+    const notes = (state.cache.notes || [])
+      .filter((n) => n.bioMeta?.role !== "primer")
+      .sort((a, b) => {
+        const aExp = expDbIds.has(a.databaseId) || (a.experimentBlocks && a.experimentBlocks.length > 0) ? 0 : 1;
+        const bExp = expDbIds.has(b.databaseId) || (b.experimentBlocks && b.experimentBlocks.length > 0) ? 0 : 1;
+        if (aExp !== bExp) return aExp - bExp;
+        return String(b.updatedAt || "").localeCompare(String(a.updatedAt || ""));
+      })
+      .slice(0, 120);
     selectEl.innerHTML = `<option value="">（指定なし：PCで後から転記先を選択）</option>` +
       notes.map((n) => `<option value="${escapeHtml(n.id)}" ${n.id === selectedNoteId ? "selected" : ""}>${escapeHtml(n.title)}</option>`).join("");
   }
@@ -1070,6 +1232,35 @@ ${JSON.stringify(compactIndex)}`;
     $("settingsBtn").addEventListener("click", openSettings);
     $("closeSettingsBtn").addEventListener("click", () => $("settingsOverlay").classList.remove("open"));
     $("saveSettingsBtn").addEventListener("click", saveSettingsAndTest);
+    $("applySetupLinkBtn").addEventListener("click", async () => {
+      const parsed = parseSetupHash($("cfgSetupLinkInput").value.trim());
+      if (!parsed) { showToast("有効な #setup= 接続リンクが見つかりません"); return; }
+      $("cfgSetupLinkInput").value = "";
+      $("settingsOverlay").classList.remove("open");
+      await applySetupPayload(parsed);
+    });
+    $("checkPwaUpdateBtn").addEventListener("click", async () => {
+      showToast("最新バージョンを確認中...");
+      try {
+        if ("caches" in window) {
+          const keys = await caches.keys();
+          await Promise.all(keys.map((k) => caches.delete(k)));
+        }
+        if ("serviceWorker" in navigator) {
+          const reg = await navigator.serviceWorker.getRegistration();
+          if (reg) await reg.update();
+        }
+      } catch (_e) {}
+      window.location.reload();
+    });
+    $("composeTitle").addEventListener("input", saveComposeDraft);
+    $("composeBody").addEventListener("input", saveComposeDraft);
+    $("cameraSearchBtn").addEventListener("click", () => $("tubeCameraInput").click());
+    $("tubeCameraInput").addEventListener("change", async (e) => {
+      const f = e.target.files && e.target.files[0];
+      e.target.value = "";
+      if (f) await runTubeCameraSearch(f);
+    });
 
     $("composeDbSelect").addEventListener("change", (e) => { state.compose.dbId = e.target.value; state.compose.userTouchedMeta = true; });
     $("composeTagSearch").addEventListener("input", (e) => { state.compose.tagQuery = e.target.value; renderComposeMeta(); });
@@ -1287,7 +1478,15 @@ ${JSON.stringify(compactIndex)}`;
   }
 
   async function init() {
-    if ("serviceWorker" in navigator) navigator.serviceWorker.register("./sw.js").catch(() => {});
+    if ("serviceWorker" in navigator) {
+      let reloadedForSw = false;
+      navigator.serviceWorker.addEventListener("controllerchange", () => {
+        if (reloadedForSw) return;
+        reloadedForSw = true;
+        window.location.reload();
+      });
+      navigator.serviceWorker.register("./sw.js").catch(() => {});
+    }
     const [savedCfg, savedCache, savedOutbox] = await Promise.all([
       DB.kvGet("config", null),
       DB.kvGet("cache", null),
@@ -1300,7 +1499,17 @@ ${JSON.stringify(compactIndex)}`;
     state.compose.dbId = state.config.defaultDbId || (state.cache.databases[0] ? state.cache.databases[0].id : "db-main");
     state.compose.tags = [...(state.config.defaultTags || [])];
     bindEvents();
+    restoreComposeDraft();
     renderAll();
+
+    const setupPayload = parseSetupHash(window.location.hash);
+    if (setupPayload) {
+      try { history.replaceState(null, "", window.location.pathname + window.location.search); } catch (_e) {}
+      if (window.confirm("PC から共有された SynapNote v3 の接続設定（GAS URL・トークン・テーマ）を取り込みますか？")) {
+        await applySetupPayload(setupPayload);
+        return;
+      }
+    }
     if (navigator.onLine && state.config.gasUrl && state.config.token) syncFromDrive(true);
   }
 

@@ -678,6 +678,30 @@ body {
   color: var(--sn-text);
 }
 
+.sn-ref-jump {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 9px;
+  border-radius: 999px;
+  border: 1px solid var(--sn-accent);
+  background: var(--sn-accent-soft);
+  color: var(--sn-accent-text);
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.sn-ref-jump:active {
+  background: var(--sn-hover);
+}
+
+#cameraSearchBtn.busy {
+  opacity: 0.6;
+  border-color: var(--sn-accent);
+  color: var(--sn-accent);
+}
+
 /* Bottom Navigation (v3 glass bar) */
 .bottom-nav {
   position: fixed;
