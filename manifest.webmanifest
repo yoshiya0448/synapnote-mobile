@@ -1,13 +1,13 @@
 {
-  "name": "SynapNote Mobile",
+  "name": "SynapNote v3 Mobile",
   "short_name": "SynapNote",
-  "description": "思考と実験記録をラグなしで残すモバイル簡易SynapNote（オフライン対応）",
+  "description": "思考・分子生物学DB・実験記録をオフライン対応で連携する SynapNote v3 モバイルPWA",
   "start_url": "./index.html",
   "scope": "./",
   "display": "standalone",
   "orientation": "portrait",
-  "background_color": "#f5f4f0",
-  "theme_color": "#f5f4f0",
+  "background_color": "#f8f7fa",
+  "theme_color": "#f8f7fa",
   "icons": [
     {
       "src": "./icon-192.png",

@@ -1,4 +1,4 @@
-const CACHE_NAME = "synapnote-mobile-v2";
+const CACHE_NAME = "synapnote-mobile-v3";
 const APP_SHELL_ASSETS = [
   "./",
   "./index.html",
@@ -39,10 +39,8 @@ self.addEventListener("fetch", (event) => {
   if (req.method !== "GET") return;
 
   const url = new URL(req.url);
-  // 外部API（GAS / Gemini）はキャッシュしない
   if (url.origin !== self.location.origin) return;
 
-  // アプリシェルは Cache-First + バックグラウンド更新（起動0.2秒・完全オフライン動作）
   event.respondWith(
     caches.match(req).then((cached) => {
       const networkFetch = fetch(req)
